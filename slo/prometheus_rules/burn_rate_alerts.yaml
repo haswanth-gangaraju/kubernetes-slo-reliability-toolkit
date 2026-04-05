@@ -1,0 +1,121 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: slo-burn-rate-alerts
+  namespace: monitoring
+  labels:
+    prometheus: kube-prometheus
+    role: alert-rules
+spec:
+  groups:
+    - name: slo-burn-rate.rules
+      interval: 1m
+      rules:
+
+        # ── Availability SLO: 99.9% over 30d ──────────────────────────────────
+
+        # Fast burn: 5m + 1h windows (14.4x burn rate → page)
+        - alert: AvailabilitySLOFastBurn
+          expr: |
+            (
+              sum(rate(http_requests_total{job="commerce-api",status=~"5.."}[5m]))
+              /
+              sum(rate(http_requests_total{job="commerce-api"}[5m]))
+            ) > (14.4 * 0.001)
+            and
+            (
+              sum(rate(http_requests_total{job="commerce-api",status=~"5.."}[1h]))
+              /
+              sum(rate(http_requests_total{job="commerce-api"}[1h]))
+            ) > (14.4 * 0.001)
+          for: 2m
+          labels:
+            severity: critical
+            slo: availability
+            burn_window: fast
+          annotations:
+            summary: "Availability SLO fast burn — page immediately"
+            description: "Error rate at 14.4x burn rate for 5m+1h windows. Error budget will exhaust in ~2h."
+            runbook_url: "https://wiki.example.com/runbooks/slo-fast-burn"
+
+        # Slow burn: 30m + 6h windows (6x burn rate → page)
+        - alert: AvailabilitySLOSlowBurn
+          expr: |
+            (
+              sum(rate(http_requests_total{job="commerce-api",status=~"5.."}[30m]))
+              /
+              sum(rate(http_requests_total{job="commerce-api"}[30m]))
+            ) > (6 * 0.001)
+            and
+            (
+              sum(rate(http_requests_total{job="commerce-api",status=~"5.."}[6h]))
+              /
+              sum(rate(http_requests_total{job="commerce-api"}[6h]))
+            ) > (6 * 0.001)
+          for: 15m
+          labels:
+            severity: warning
+            slo: availability
+            burn_window: slow
+          annotations:
+            summary: "Availability SLO slow burn — page within 1h"
+            description: "Error rate at 6x burn rate for 30m+6h windows. Error budget will exhaust in ~5d."
+            runbook_url: "https://wiki.example.com/runbooks/slo-slow-burn"
+
+        # Ticket: 2h + 1d windows (3x burn rate → ticket)
+        - alert: AvailabilitySLOTicket
+          expr: |
+            (
+              sum(rate(http_requests_total{job="commerce-api",status=~"5.."}[2h]))
+              /
+              sum(rate(http_requests_total{job="commerce-api"}[2h]))
+            ) > (3 * 0.001)
+          for: 1h
+          labels:
+            severity: info
+            slo: availability
+            burn_window: ticket
+          annotations:
+            summary: "Availability SLO elevated burn — create ticket"
+            description: "Error rate at 3x burn rate. Error budget consumption elevated."
+
+        # ── Latency SLO: 95% of requests < 200ms ──────────────────────────────
+
+        - alert: LatencySLOFastBurn
+          expr: |
+            (
+              sum(rate(http_request_duration_seconds_bucket{job="commerce-api",le="0.2"}[5m]))
+              /
+              sum(rate(http_request_duration_seconds_count{job="commerce-api"}[5m]))
+            ) < (1 - 14.4 * 0.05)
+          for: 2m
+          labels:
+            severity: critical
+            slo: latency
+          annotations:
+            summary: "Latency SLO fast burn — p95 latency degraded"
+            description: "Less than expected % of requests completing under 200ms SLO target."
+
+    - name: slo-recording.rules
+      interval: 1m
+      rules:
+        # 5-minute error rate
+        - record: job:http_error_rate:ratio_rate5m
+          expr: |
+            sum(rate(http_requests_total{status=~"5.."}[5m])) by (job)
+            /
+            sum(rate(http_requests_total[5m])) by (job)
+
+        # 1-hour error rate
+        - record: job:http_error_rate:ratio_rate1h
+          expr: |
+            sum(rate(http_requests_total{status=~"5.."}[1h])) by (job)
+            /
+            sum(rate(http_requests_total[1h])) by (job)
+
+        # 6-hour error rate
+        - record: job:http_error_rate:ratio_rate6h
+          expr: |
+            sum(rate(http_requests_total{status=~"5.."}[6h])) by (job)
+            /
+            sum(rate(http_requests_total[6h])) by (job)

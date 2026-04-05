@@ -1,0 +1,31 @@
+apiVersion: slo.example.com/v1
+kind: ServiceLevelObjective
+metadata:
+  name: api-availability
+  labels:
+    service: commerce-api
+    team: platform-sre
+spec:
+  target: 99.9
+  window: 30d
+  indicator:
+    type: availability
+    selector:
+      service: commerce-api
+      job: commerce-api
+    metric:
+      good: 'sum(rate(http_requests_total{job="commerce-api",status!~"5.."}[5m]))'
+      total: 'sum(rate(http_requests_total{job="commerce-api"}[5m]))'
+  alerting:
+    fastBurn:
+      burnRate: 14.4
+      windows:
+        - short: 5m
+          long: 1h
+      severity: critical
+    slowBurn:
+      burnRate: 6.0
+      windows:
+        - short: 30m
+          long: 6h
+      severity: warning
